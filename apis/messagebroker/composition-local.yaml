@@ -1,0 +1,140 @@
+# MessageBroker を、同じクラスターの Strimzi で作る(1 台の Kafka。KRaft で、ブローカーとコントローラーを兼ねる)。
+# 複製は持たない(勉強会用)。トピックは KafkaTopic で作る。
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: messagebrokers-local
+  labels:
+    provider: local
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: MessageBroker
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.metadata.name }}
+            {{- $sizes := dict
+                  "small"  (dict "storage" "1Gi" "heap" "384m" "cpu" "100m" "memory" "768Mi")
+                  "medium" (dict "storage" "5Gi" "heap" "1g"   "cpu" "200m" "memory" "1536Mi") }}
+            {{- $size := index $sizes $xr.spec.size }}
+            apiVersion: kafka.strimzi.io/v1
+            kind: Kafka
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "kafka" }}
+            spec:
+              kafka:
+                # training-pfe-workshop の versions.env の KAFKA_VERSION
+                version: 4.3.2
+                listeners:
+                  - name: plain
+                    port: 9092
+                    type: internal
+                    tls: false
+                config:
+                  # トピックは KafkaTopic で作る
+                  auto.create.topics.enable: false
+                  default.replication.factor: 1
+                  min.insync.replicas: 1
+                  offsets.topic.replication.factor: 1
+                  transaction.state.log.replication.factor: 1
+                  transaction.state.log.min.isr: 1
+              entityOperator:
+                topicOperator:
+                  resources:
+                    requests: { cpu: 10m, memory: 256Mi }
+                    limits: { memory: 256Mi }
+                template:
+                  topicOperatorContainer:
+                    env:
+                      # KafkaTopic に finalizer を付けない。付けると、XR を消したときに Topic Operator が先に消えて、
+                      # KafkaTopic がいつまでも消えなくなる
+                      - name: STRIMZI_USE_FINALIZERS
+                        value: "false"
+            ---
+            apiVersion: kafka.strimzi.io/v1
+            kind: KafkaNodePool
+            metadata:
+              name: {{ printf "%s-pool" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "node-pool" }}
+                # KafkaNodePool には Ready の状態が無い。準備ができたかは Kafka のほうで判断する
+                gotemplating.fn.crossplane.io/ready: "True"
+              labels:
+                strimzi.io/cluster: {{ $name | quote }}
+            spec:
+              replicas: 1
+              roles: [controller, broker]
+              storage:
+                type: persistent-claim
+                size: {{ $size.storage }}
+                # XR を消したときに PVC も消す
+                deleteClaim: true
+              jvmOptions:
+                -Xms: {{ $size.heap }}
+                -Xmx: {{ $size.heap }}
+              resources:
+                requests: { cpu: {{ $size.cpu }}, memory: {{ $size.memory }} }
+                limits: { memory: {{ $size.memory }} }
+            {{- range $xr.spec.topics }}
+            ---
+            apiVersion: kafka.strimzi.io/v1
+            kind: KafkaTopic
+            metadata:
+              name: {{ printf "%s-%s" $name .name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation (printf "topic-%s" .name) }}
+              labels:
+                strimzi.io/cluster: {{ $name | quote }}
+            spec:
+              topicName: {{ .name | quote }}
+              partitions: {{ .partitions }}
+              replicas: 1
+            {{- end }}
+            ---
+            # Strimzi は、Kafka のポートだけを許可する NetworkPolicy を自動で作る。
+            # Istio の ambient では、メッシュの中の通信は 15008 番(HBONE)に届くので、これも許可する
+            apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata:
+              name: {{ printf "%s-allow-hbone" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "allow-hbone" }}
+                # NetworkPolicy には状態が無いので、作れたら準備ができたものとする
+                gotemplating.fn.crossplane.io/ready: "True"
+            spec:
+              podSelector:
+                matchLabels:
+                  strimzi.io/cluster: {{ $name | quote }}
+                  strimzi.io/name: {{ printf "%s-kafka" $name | quote }}
+              policyTypes: [Ingress]
+              ingress:
+                - ports:
+                    - port: 15008
+                      protocol: TCP
+            ---
+            apiVersion: platform.example.com/v1alpha1
+            kind: MessageBroker
+            status:
+              connection:
+                bootstrapServers: {{ printf "%s-kafka-bootstrap:9092" $name | quote }}
+              topics:
+                {{- range $xr.spec.topics }}
+                - {{ .name | quote }}
+                {{- else }} []
+                {{- end }}
+    # Kafka と KafkaTopic の Ready が True になったら、XR を Ready にする
+    - step: ready
+      functionRef:
+        name: crossplane-contrib-function-auto-ready

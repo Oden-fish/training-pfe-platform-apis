@@ -1,0 +1,64 @@
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  crossplane:
+    resourceRefs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: loan-db
+status:
+  conditions:
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: WatchCircuitClosed
+    status: "True"
+    type: Responsive
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: ReconcileSuccess
+    status: "True"
+    type: Synced
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    message: 'Unready resources: cluster'
+    reason: Creating
+    status: "False"
+    type: Ready
+  connection:
+    databaseName: app
+    host: loan-db-rw
+    port: 5432
+    secretName: loan-db-app
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: cluster
+  labels:
+    crossplane.io/composite: loan-db
+  name: loan-db
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Database
+    name: loan-db
+    uid: 63a0e073-da79-5543-b467-8628789ae352
+spec:
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
+  instances: 1
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 50m
+      memory: 256Mi
+  storage:
+    size: 1Gi

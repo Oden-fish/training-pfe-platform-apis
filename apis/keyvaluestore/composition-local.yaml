@@ -1,0 +1,117 @@
+# KeyValueStore を、同じクラスターの Valkey(1 台の Deployment)で作る。
+# Valkey は使い方が単純なので、オペレーターを使わずに Deployment と Service を直接作る。
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: keyvaluestores-local
+  labels:
+    provider: local
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: KeyValueStore
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.metadata.name }}
+            {{- $sizes := dict
+                  "small"  (dict "cpu" "10m" "memory" "32Mi"  "memoryLimit" "128Mi")
+                  "medium" (dict "cpu" "50m" "memory" "128Mi" "memoryLimit" "512Mi") }}
+            {{- $size := index $sizes $xr.spec.size }}
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "deployment" }}
+              labels:
+                app.kubernetes.io/name: valkey
+                app.kubernetes.io/instance: {{ $name | quote }}
+            spec:
+              replicas: 1
+              strategy:
+                type: Recreate
+              selector:
+                matchLabels:
+                  app.kubernetes.io/name: valkey
+                  app.kubernetes.io/instance: {{ $name | quote }}
+              template:
+                metadata:
+                  labels:
+                    app.kubernetes.io/name: valkey
+                    app.kubernetes.io/instance: {{ $name | quote }}
+                spec:
+                  automountServiceAccountToken: false
+                  enableServiceLinks: false
+                  securityContext:
+                    runAsNonRoot: true
+                    runAsUser: 999
+                    runAsGroup: 999
+                    fsGroup: 999
+                    seccompProfile:
+                      type: RuntimeDefault
+                  containers:
+                    - name: valkey
+                      # training-pfe-workshop の versions.env の VALKEY_VERSION
+                      image: docker.io/valkey/valkey:9.2.1
+                      # スナップショットをファイルに保存しない
+                      args: [valkey-server, --save, ""]
+                      ports:
+                        - name: valkey
+                          containerPort: 6379
+                      readinessProbe:
+                        exec:
+                          command: [valkey-cli, ping]
+                        periodSeconds: 5
+                      resources:
+                        requests: { cpu: {{ $size.cpu }}, memory: {{ $size.memory }} }
+                        limits: { memory: {{ $size.memoryLimit }} }
+                      securityContext:
+                        allowPrivilegeEscalation: false
+                        capabilities:
+                          drop: [ALL]
+                      volumeMounts:
+                        - name: data
+                          mountPath: /data
+                  volumes:
+                    - name: data
+                      emptyDir: {}
+            ---
+            apiVersion: v1
+            kind: Service
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "service" }}
+              labels:
+                app.kubernetes.io/name: valkey
+                app.kubernetes.io/instance: {{ $name | quote }}
+            spec:
+              selector:
+                app.kubernetes.io/name: valkey
+                app.kubernetes.io/instance: {{ $name | quote }}
+              ports:
+                - name: tcp-valkey
+                  port: 6379
+                  targetPort: valkey
+            ---
+            apiVersion: platform.example.com/v1alpha1
+            kind: KeyValueStore
+            status:
+              connection:
+                url: {{ printf "redis://%s:6379" $name | quote }}
+                host: {{ $name | quote }}
+                port: 6379
+    # Deployment の Pod がそろったら、XR を Ready にする
+    - step: ready
+      functionRef:
+        name: crossplane-contrib-function-auto-ready

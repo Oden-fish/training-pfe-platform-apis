@@ -1,0 +1,54 @@
+# KeyValueStore: アプリチームが使うキーバリューストア(Redis 互換)。
+# キャッシュや読み取りモデルの置き場所として使う。データは永続化しない(Pod を作り直すと消える)。
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: keyvaluestores.platform.example.com
+spec:
+  scope: Namespaced
+  group: platform.example.com
+  names:
+    kind: KeyValueStore
+    plural: keyvaluestores
+    shortNames: [kvs]
+  defaultCompositionRef:
+    name: keyvaluestores-local
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      # kubectl get で表示する列。SYNCED、READY、COMPOSITION、AGE は Crossplane が自動で足す
+      additionalPrinterColumns:
+        - name: SIZE
+          type: string
+          jsonPath: .spec.size
+        - name: URL
+          type: string
+          jsonPath: .status.connection.url
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: キーバリューストア(Redis 互換)。接続先は status.connection.url
+          properties:
+            spec:
+              type: object
+              properties:
+                size:
+                  type: string
+                  description: 大きさ。small(メモリ 128Mi まで)、medium(メモリ 512Mi まで)
+                  enum: [small, medium]
+                  default: small
+            status:
+              type: object
+              properties:
+                connection:
+                  type: object
+                  description: 接続情報(認証なし)
+                  properties:
+                    url:
+                      type: string
+                      description: 接続先の URL(redis://<ホスト>:<ポート>)
+                    host:
+                      type: string
+                    port:
+                      type: integer

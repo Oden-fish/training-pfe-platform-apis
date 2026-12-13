@@ -1,0 +1,13 @@
+# トピックを 2 つ作る
+apiVersion: platform.example.com/v1alpha1
+kind: MessageBroker
+metadata:
+  name: loan-broker
+  namespace: team-a
+spec:
+  size: small
+  topics:
+    - name: loan-application-events
+      partitions: 1
+    - name: loan-audit-events
+      partitions: 3

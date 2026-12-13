@@ -1,0 +1,135 @@
+---
+apiVersion: platform.example.com/v1alpha1
+kind: KeyValueStore
+metadata:
+  name: loan-cache
+  namespace: team-a
+spec:
+  crossplane:
+    resourceRefs:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: loan-cache
+    - apiVersion: v1
+      kind: Service
+      name: loan-cache
+status:
+  conditions:
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: WatchCircuitClosed
+    status: "True"
+    type: Responsive
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: ReconcileSuccess
+    status: "True"
+    type: Synced
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: Available
+    status: "True"
+    type: Ready
+  connection:
+    host: loan-cache
+    port: 6379
+    url: redis://loan-cache:6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: deployment
+  labels:
+    app.kubernetes.io/instance: loan-cache
+    app.kubernetes.io/name: valkey
+    crossplane.io/composite: loan-cache
+  name: loan-cache
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: KeyValueStore
+    name: loan-cache
+    uid: 07cea9fe-260b-584a-aa51-b40fe7b332f7
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: loan-cache
+      app.kubernetes.io/name: valkey
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: loan-cache
+        app.kubernetes.io/name: valkey
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - valkey-server
+        - --save
+        - ""
+        image: docker.io/valkey/valkey:9.2.1
+        name: valkey
+        ports:
+        - containerPort: 6379
+          name: valkey
+        readinessProbe:
+          exec:
+            command:
+            - valkey-cli
+            - ping
+          periodSeconds: 5
+        resources:
+          limits:
+            memory: 512Mi
+          requests:
+            cpu: 50m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - mountPath: /data
+          name: data
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - emptyDir: {}
+        name: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: service
+  labels:
+    app.kubernetes.io/instance: loan-cache
+    app.kubernetes.io/name: valkey
+    crossplane.io/composite: loan-cache
+  name: loan-cache
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: KeyValueStore
+    name: loan-cache
+    uid: 07cea9fe-260b-584a-aa51-b40fe7b332f7
+spec:
+  ports:
+  - name: tcp-valkey
+    port: 6379
+    targetPort: valkey
+  selector:
+    app.kubernetes.io/instance: loan-cache
+    app.kubernetes.io/name: valkey

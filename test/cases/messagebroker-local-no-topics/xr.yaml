@@ -1,0 +1,8 @@
+# トピックを指定しない(medium)
+apiVersion: platform.example.com/v1alpha1
+kind: MessageBroker
+metadata:
+  name: loan-broker
+  namespace: team-a
+spec:
+  size: medium

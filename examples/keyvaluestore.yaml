@@ -1,0 +1,7 @@
+# アプリチームが書く KeyValueStore の例
+apiVersion: platform.example.com/v1alpha1
+kind: KeyValueStore
+metadata:
+  name: example-cache
+spec:
+  size: small

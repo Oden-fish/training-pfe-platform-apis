@@ -1,0 +1,25 @@
+# 処理の中身は Makefile にある。道具の準備や push は、プラットフォームチームの reusable workflow に任せる。
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    # uses には式を使えないので Owner を直接書く。別の Organization に移植するときは、この行を置き換える
+    uses: Oden-fish/training-pfe-platform-pipelines/.github/workflows/ci.yaml@v1
+    with:
+      language: none
+      # make test は関数をコンテナで動かす(GitHub Actions のランナーには Docker が入っている)
+      test-targets: lint test
+      # Configuration パッケージを push する(main は v0.0.0-sha-<短い SHA>、タグ v1.2.3 は v1.2.3)。
+      # クラスターに入れるバージョンは、training-pfe-platform-gitops の PR で決める
+      publish-targets: push
+    secrets:
+      registry-password: ${{ secrets.REGISTRY_PASSWORD }}

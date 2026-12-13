@@ -1,0 +1,35 @@
+// プラットフォームの API(Crossplane の XRD と Composition)を開発するための Dev Container。
+// ツールのバージョンは training-pfe-workshop の versions.env に合わせる。Crossplane の CLI は make が bin/ に入れる
+{
+  "name": "platform-apis",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    // サーバーの Docker Engine をコンテナの中から使う(docker.sock を共有)。make test で関数のコンテナを動かすのに使う
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": { "moby": false },
+    // versions.env の KUBECTL_VERSION / HELM_VERSION
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+      "version": "1.37.3",
+      "helm": "4.3.2",
+      "minikube": "none"
+    },
+    // versions.env の GH_CLI_VERSION
+    "ghcr.io/devcontainers/features/github-cli:1": { "version": "2.106.1" }
+  },
+  // サーバーのネットワークをそのまま使う。make test が起動した関数のコンテナ(127.0.0.1 で待ち受ける)と、KinD に届く
+  "runArgs": ["--network=host"],
+  // ソースをサーバーと同じパスにマウントする(アプリの Dev Container と同じ方式)
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "initializeCommand": ["mkdir", "-p", "${localEnv:HOME}/.kube", "${localEnv:HOME}/.config/gh"],
+  "mounts": [
+    // サーバーでログインした GitHub CLI の情報と、KinD の接続情報(アプリの Dev Container と共有する)
+    "source=${localEnv:HOME}/.config/gh,target=/home/vscode/.config/gh,type=bind",
+    "source=${localEnv:HOME}/.kube,target=/home/vscode/.kube,type=bind"
+  ],
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["redhat.vscode-yaml", "ms-kubernetes-tools.vscode-kubernetes-tools"]
+    }
+  }
+}

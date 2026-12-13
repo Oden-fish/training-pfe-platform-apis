@@ -1,0 +1,8 @@
+# medium で作り、Valkey の Pod が動いた後
+apiVersion: platform.example.com/v1alpha1
+kind: KeyValueStore
+metadata:
+  name: loan-cache
+  namespace: team-a
+spec:
+  size: medium

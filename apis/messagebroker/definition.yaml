@@ -1,0 +1,75 @@
+# MessageBroker: アプリチームが使うメッセージブローカー(Kafka)と、そのトピック。
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: messagebrokers.platform.example.com
+spec:
+  scope: Namespaced
+  group: platform.example.com
+  names:
+    kind: MessageBroker
+    plural: messagebrokers
+    shortNames: [mb]
+  defaultCompositionRef:
+    name: messagebrokers-local
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      # kubectl get で表示する列。SYNCED、READY、COMPOSITION、AGE は Crossplane が自動で足す
+      additionalPrinterColumns:
+        - name: SIZE
+          type: string
+          jsonPath: .spec.size
+        - name: BOOTSTRAP
+          type: string
+          jsonPath: .status.connection.bootstrapServers
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: メッセージブローカー(Kafka)。接続先は status.connection.bootstrapServers
+          properties:
+            spec:
+              type: object
+              properties:
+                size:
+                  type: string
+                  description: 大きさ。small(ヒープ 384MiB、1Gi)、medium(ヒープ 1GiB、5Gi)
+                  enum: [small, medium]
+                  default: small
+                topics:
+                  type: array
+                  description: 作るトピック。一覧から消すと、トピックも消える
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [name]
+                    properties:
+                      name:
+                        type: string
+                        description: トピックの名前(英小文字、数字、ハイフン)
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        maxLength: 40
+                      partitions:
+                        type: integer
+                        description: パーティションの数
+                        minimum: 1
+                        maximum: 12
+                        default: 1
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [name]
+            status:
+              type: object
+              properties:
+                connection:
+                  type: object
+                  description: 接続情報(認証なし、TLS なし)
+                  properties:
+                    bootstrapServers:
+                      type: string
+                      description: Kafka のクライアントに渡す接続先(<ホスト>:<ポート>)
+                topics:
+                  type: array
+                  description: 作ったトピックの名前
+                  items:
+                    type: string

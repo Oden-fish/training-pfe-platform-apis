@@ -1,0 +1,67 @@
+# Database: アプリチームが使う PostgreSQL のデータベース。
+# アプリチームは「どのくらいの大きさの DB がほしいか」だけを書く。どこにどう作るか(CloudNativePG、クラウドの DB など)は、
+# プラットフォームチームが Composition で決める。
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: databases.platform.example.com
+spec:
+  scope: Namespaced
+  group: platform.example.com
+  names:
+    kind: Database
+    plural: databases
+    shortNames: [db]
+  # compositionSelector を書かないときに使う Composition
+  defaultCompositionRef:
+    name: databases-local
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      # kubectl get で表示する列。SYNCED、READY、COMPOSITION、AGE は Crossplane が自動で足す
+      additionalPrinterColumns:
+        - name: SIZE
+          type: string
+          jsonPath: .spec.size
+        - name: SECRET
+          type: string
+          jsonPath: .status.connection.secretName
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: PostgreSQL のデータベース。接続情報は status.connection.secretName の Secret に入る
+          properties:
+            spec:
+              type: object
+              properties:
+                size:
+                  type: string
+                  description: 大きさ。small(1 台、1Gi)、medium(2 台で複製、5Gi)
+                  enum: [small, medium]
+                  default: small
+                databaseName:
+                  type: string
+                  description: データベースの名前。同じ名前のユーザーが所有者になる。作った後は変えられない
+                  pattern: ^[a-z][a-z0-9_]{0,62}$
+                  default: app
+                  x-kubernetes-validations:
+                    - rule: self == oldSelf
+                      message: databaseName は作った後に変えられません
+            status:
+              type: object
+              properties:
+                connection:
+                  type: object
+                  description: 接続情報
+                  properties:
+                    secretName:
+                      type: string
+                      description: 接続情報の Secret の名前(キー host、port、dbname、username、password、uri、jdbc-uri)
+                    host:
+                      type: string
+                      description: 読み書きできる接続先のホスト名(同じ名前空間の Service)
+                    port:
+                      type: integer
+                    databaseName:
+                      type: string

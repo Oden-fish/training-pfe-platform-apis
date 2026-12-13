@@ -1,0 +1,8 @@
+# アプリチームが書く Database の例(kubectl apply -n <名前空間> -f examples/database.yaml)
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: example-db
+spec:
+  size: small
+  databaseName: loan
