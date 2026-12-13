@@ -51,17 +51,15 @@ spec:
                   transaction.state.log.replication.factor: 1
                   transaction.state.log.min.isr: 1
               entityOperator:
+                # KafkaTopic には finalizer が付く(Topic Operator がトピックを消してから外す)。
+                # finalizer を無効にすると、同じ名前空間の別の Kafka の KafkaTopic を消したときに、
+                # 同じ名前のトピックまで消してしまう(Strimzi 1.3.1 のバグ。strimzi/strimzi-kafka-operator#13309)。
+                # XR を消すときに Topic Operator やブローカーが先に消えないよう、下の Usage で消す順序を決めている
+                # (KafkaTopic → Kafka → KafkaNodePool と NetworkPolicy)
                 topicOperator:
                   resources:
                     requests: { cpu: 10m, memory: 256Mi }
                     limits: { memory: 256Mi }
-                template:
-                  topicOperatorContainer:
-                    env:
-                      # KafkaTopic に finalizer を付けない。付けると、XR を消したときに Topic Operator が先に消えて、
-                      # KafkaTopic がいつまでも消えなくなる
-                      - name: STRIMZI_USE_FINALIZERS
-                        value: "false"
             ---
             apiVersion: kafka.strimzi.io/v1
             kind: KafkaNodePool
@@ -101,6 +99,27 @@ spec:
               topicName: {{ .name | quote }}
               partitions: {{ .partitions }}
               replicas: 1
+            ---
+            # 消す順序: KafkaTopic が消えるまで、Kafka(とその Topic Operator)を消させない
+            apiVersion: protection.crossplane.io/v1beta1
+            kind: Usage
+            metadata:
+              name: {{ printf "%s-%s-uses-kafka" $name .name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation (printf "usage-topic-%s" .name) }}
+            spec:
+              of:
+                apiVersion: kafka.strimzi.io/v1
+                kind: Kafka
+                resourceRef:
+                  name: {{ $name | quote }}
+              by:
+                apiVersion: kafka.strimzi.io/v1
+                kind: KafkaTopic
+                resourceRef:
+                  name: {{ printf "%s-%s" $name .name | quote }}
+              # KafkaTopic が消えたら、待たせていた Kafka の削除をすぐにやり直す
+              replayDeletion: true
             {{- end }}
             ---
             # Strimzi は、Kafka のポートだけを許可する NetworkPolicy を自動で作る。
@@ -123,6 +142,46 @@ spec:
                 - ports:
                     - port: 15008
                       protocol: TCP
+            ---
+            # 消す順序: Kafka が消えるまで、ブローカー(KafkaNodePool)を消させない(Topic Operator がトピックを消すときに、ブローカーに接続するため)
+            apiVersion: protection.crossplane.io/v1beta1
+            kind: Usage
+            metadata:
+              name: {{ printf "%s-kafka-uses-pool" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "usage-node-pool" }}
+            spec:
+              of:
+                apiVersion: kafka.strimzi.io/v1
+                kind: KafkaNodePool
+                resourceRef:
+                  name: {{ printf "%s-pool" $name | quote }}
+              by:
+                apiVersion: kafka.strimzi.io/v1
+                kind: Kafka
+                resourceRef:
+                  name: {{ $name | quote }}
+              replayDeletion: true
+            ---
+            # 消す順序: Kafka が消えるまで、上の NetworkPolicy を消させない(同じ理由。ambient ではブローカーへの接続に使う)
+            apiVersion: protection.crossplane.io/v1beta1
+            kind: Usage
+            metadata:
+              name: {{ printf "%s-kafka-uses-allow-hbone" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "usage-allow-hbone" }}
+            spec:
+              of:
+                apiVersion: networking.k8s.io/v1
+                kind: NetworkPolicy
+                resourceRef:
+                  name: {{ printf "%s-allow-hbone" $name | quote }}
+              by:
+                apiVersion: kafka.strimzi.io/v1
+                kind: Kafka
+                resourceRef:
+                  name: {{ $name | quote }}
+              replayDeletion: true
             ---
             apiVersion: platform.example.com/v1alpha1
             kind: MessageBroker

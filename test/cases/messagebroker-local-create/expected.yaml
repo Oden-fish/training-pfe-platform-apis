@@ -22,6 +22,18 @@ spec:
     - apiVersion: networking.k8s.io/v1
       kind: NetworkPolicy
       name: loan-broker-allow-hbone
+    - apiVersion: protection.crossplane.io/v1beta1
+      kind: Usage
+      name: loan-broker-kafka-uses-allow-hbone
+    - apiVersion: protection.crossplane.io/v1beta1
+      kind: Usage
+      name: loan-broker-kafka-uses-pool
+    - apiVersion: protection.crossplane.io/v1beta1
+      kind: Usage
+      name: loan-broker-loan-application-events-uses-kafka
+    - apiVersion: protection.crossplane.io/v1beta1
+      kind: Usage
+      name: loan-broker-loan-audit-events-uses-kafka
 status:
   conditions:
   - lastTransitionTime: "2024-01-01T00:00:00Z"
@@ -33,7 +45,8 @@ status:
     status: "True"
     type: Synced
   - lastTransitionTime: "2024-01-01T00:00:00Z"
-    message: 'Unready resources: kafka, topic-loan-application-events, and topic-loan-audit-events'
+    message: 'Unready resources: kafka, topic-loan-application-events, topic-loan-audit-events,
+      and 4 more'
     reason: Creating
     status: "False"
     type: Ready
@@ -89,11 +102,6 @@ metadata:
     uid: 57b3c910-e93b-5b2d-b7b6-08831a661c44
 spec:
   entityOperator:
-    template:
-      topicOperatorContainer:
-        env:
-        - name: STRIMZI_USE_FINALIZERS
-          value: "false"
     topicOperator:
       resources:
         limits:
@@ -195,3 +203,119 @@ spec:
   partitions: 3
   replicas: 1
   topicName: loan-audit-events
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: usage-allow-hbone
+  labels:
+    crossplane.io/composite: loan-broker
+  name: loan-broker-kafka-uses-allow-hbone
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: MessageBroker
+    name: loan-broker
+    uid: 57b3c910-e93b-5b2d-b7b6-08831a661c44
+spec:
+  by:
+    apiVersion: kafka.strimzi.io/v1
+    kind: Kafka
+    resourceRef:
+      name: loan-broker
+  of:
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    resourceRef:
+      name: loan-broker-allow-hbone
+  replayDeletion: true
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: usage-node-pool
+  labels:
+    crossplane.io/composite: loan-broker
+  name: loan-broker-kafka-uses-pool
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: MessageBroker
+    name: loan-broker
+    uid: 57b3c910-e93b-5b2d-b7b6-08831a661c44
+spec:
+  by:
+    apiVersion: kafka.strimzi.io/v1
+    kind: Kafka
+    resourceRef:
+      name: loan-broker
+  of:
+    apiVersion: kafka.strimzi.io/v1
+    kind: KafkaNodePool
+    resourceRef:
+      name: loan-broker-pool
+  replayDeletion: true
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: usage-topic-loan-application-events
+  labels:
+    crossplane.io/composite: loan-broker
+  name: loan-broker-loan-application-events-uses-kafka
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: MessageBroker
+    name: loan-broker
+    uid: 57b3c910-e93b-5b2d-b7b6-08831a661c44
+spec:
+  by:
+    apiVersion: kafka.strimzi.io/v1
+    kind: KafkaTopic
+    resourceRef:
+      name: loan-broker-loan-application-events
+  of:
+    apiVersion: kafka.strimzi.io/v1
+    kind: Kafka
+    resourceRef:
+      name: loan-broker
+  replayDeletion: true
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: usage-topic-loan-audit-events
+  labels:
+    crossplane.io/composite: loan-broker
+  name: loan-broker-loan-audit-events-uses-kafka
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: MessageBroker
+    name: loan-broker
+    uid: 57b3c910-e93b-5b2d-b7b6-08831a661c44
+spec:
+  by:
+    apiVersion: kafka.strimzi.io/v1
+    kind: KafkaTopic
+    resourceRef:
+      name: loan-broker-loan-audit-events
+  of:
+    apiVersion: kafka.strimzi.io/v1
+    kind: Kafka
+    resourceRef:
+      name: loan-broker
+  replayDeletion: true

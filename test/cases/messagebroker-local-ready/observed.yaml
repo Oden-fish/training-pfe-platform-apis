@@ -37,3 +37,39 @@ metadata:
   namespace: team-a
   annotations:
     crossplane.io/composition-resource-name: allow-hbone
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-loan-application-events-uses-kafka
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-topic-loan-application-events
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-kafka-uses-pool
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-node-pool
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-kafka-uses-allow-hbone
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-allow-hbone
+status:
+  conditions:
+    - type: Ready
+      status: "True"

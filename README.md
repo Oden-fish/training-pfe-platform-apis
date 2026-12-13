@@ -47,6 +47,11 @@ Composition は、関数のパイプラインで書きます。
 1. `function-go-templating`: Helm と同じ Go のテンプレートで、作るリソースと XR の `status` を書く。
 2. `function-auto-ready`: 作ったリソースの準備ができたら、XR を `Ready` にする。
 
+XR を消すと、Crossplane は作ったリソースをまとめて消します。消す順序が要るときは、Crossplane の `Usage`(`protection.crossplane.io/v1beta1`)を一緒に作ります。`MessageBroker` では、`KafkaTopic` → `Kafka` → `KafkaNodePool` と `NetworkPolicy` の順に消します。`KafkaTopic` には Strimzi の finalizer が付き、Topic Operator がブローカーからトピックを消してから外すためです。
+
+- finalizer は無効にしません。Strimzi 1.3.1 では、無効にすると、同じ名前空間の別の Kafka の `KafkaTopic` を消したときに、同じ名前のトピックまで消してしまいます([strimzi/strimzi-kafka-operator#13309](https://github.com/strimzi/strimzi-kafka-operator/issues/13309))。chart から XR に切り替えるとき(同じ名前空間に Kafka が 2 つある)に起きます。
+- 名前空間ごと消すと、Topic Operator も同時に消えるので、`KafkaTopic` が残って止まります。先に XR を消してください。止まったときは、`KafkaTopic` の finalizer を手で外します。
+
 ## 開発
 
 Dev Container(`.devcontainer/`)の中で実行します。Crossplane の CLI は `make` が `bin/` に入れます。
