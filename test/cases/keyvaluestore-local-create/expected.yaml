@@ -71,6 +71,10 @@ spec:
         - valkey-server
         - --save
         - ""
+        - --maxmemory
+        - 96mb
+        - --maxmemory-policy
+        - allkeys-lru
         image: docker.io/valkey/valkey:9.2.1
         name: valkey
         ports:
