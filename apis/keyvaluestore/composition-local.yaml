@@ -24,8 +24,8 @@ spec:
             {{- $xr := .observed.composite.resource }}
             {{- $name := $xr.metadata.name }}
             {{- $sizes := dict
-                  "small"  (dict "cpu" "10m" "memory" "32Mi"  "memoryLimit" "128Mi")
-                  "medium" (dict "cpu" "50m" "memory" "128Mi" "memoryLimit" "512Mi") }}
+                  "small"  (dict "cpu" "10m" "memory" "32Mi"  "memoryLimit" "128Mi" "maxmemory" "96mb")
+                  "medium" (dict "cpu" "50m" "memory" "128Mi" "memoryLimit" "512Mi" "maxmemory" "384mb") }}
             {{- $size := index $sizes $xr.spec.size }}
             apiVersion: apps/v1
             kind: Deployment
@@ -64,7 +64,7 @@ spec:
                       # training-pfe-workshop の versions.env の VALKEY_VERSION
                       image: docker.io/valkey/valkey:9.2.1
                       # スナップショットをファイルに保存しない
-                      args: [valkey-server, --save, ""]
+                      args: [valkey-server, --save, "", --maxmemory, {{ $size.maxmemory }}, --maxmemory-policy, allkeys-lru]
                       ports:
                         - name: valkey
                           containerPort: 6379
