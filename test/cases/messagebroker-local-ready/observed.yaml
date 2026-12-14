@@ -1,0 +1,75 @@
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: loan-broker
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: kafka
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: loan-broker-pool
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: node-pool
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: loan-broker-loan-application-events
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: topic-loan-application-events
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loan-broker-allow-hbone
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: allow-hbone
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-loan-application-events-uses-kafka
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-topic-loan-application-events
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-kafka-uses-pool
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-node-pool
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: loan-broker-kafka-uses-allow-hbone
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: usage-allow-hbone
+status:
+  conditions:
+    - type: Ready
+      status: "True"

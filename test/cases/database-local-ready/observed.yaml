@@ -1,0 +1,12 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: loan-db
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: cluster
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: ClusterIsReady

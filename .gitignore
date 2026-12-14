@@ -1,0 +1,5 @@
+# make build の成果物
+/dist/
+
+# make が入れる道具(Crossplane の CLI)
+/bin/

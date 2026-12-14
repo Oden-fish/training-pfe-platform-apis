@@ -1,0 +1,10 @@
+# アプリチームが書く MessageBroker の例
+apiVersion: platform.example.com/v1alpha1
+kind: MessageBroker
+metadata:
+  name: example-broker
+spec:
+  size: small
+  topics:
+    - name: loan-application-events
+      partitions: 1

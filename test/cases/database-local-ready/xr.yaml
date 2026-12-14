@@ -1,0 +1,9 @@
+# medium で作り、CNPG の Cluster の準備ができた後
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  size: medium
+  databaseName: loan

@@ -1,0 +1,65 @@
+# Database を、同じクラスターの CloudNativePG(CNPG)で作る。
+# CNPG の Cluster を XR と同じ名前で作り、CNPG が作る Secret(<名前>-app)を接続情報として返す。
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: databases-local
+  labels:
+    # XR の spec.crossplane.compositionSelector で選ぶときのラベル(どこに作るか)
+    provider: local
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: Database
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.metadata.name }}
+            {{- /* 大きさごとの設定。値を変えるときは XRD の size の説明もそろえる */}}
+            {{- $sizes := dict
+                  "small"  (dict "instances" 1 "storage" "1Gi" "cpu" "50m"  "memory" "256Mi" "memoryLimit" "512Mi")
+                  "medium" (dict "instances" 2 "storage" "5Gi" "cpu" "100m" "memory" "512Mi" "memoryLimit" "1Gi") }}
+            {{- $size := index $sizes $xr.spec.size }}
+            apiVersion: postgresql.cnpg.io/v1
+            kind: Cluster
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "cluster" }}
+            spec:
+              instances: {{ $size.instances }}
+              # training-pfe-workshop の versions.env の POSTGRES_VERSION
+              imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
+              # DB と、その所有者(同じ名前)を作る。接続情報は Secret <名前>-app に入る
+              bootstrap:
+                initdb:
+                  database: {{ $xr.spec.databaseName | quote }}
+                  owner: {{ $xr.spec.databaseName | quote }}
+              storage:
+                size: {{ $size.storage }}
+              resources:
+                requests: { cpu: {{ $size.cpu }}, memory: {{ $size.memory }} }
+                limits: { memory: {{ $size.memoryLimit }} }
+            ---
+            # XR の status に接続情報を書く(アプリチームは kubectl get db で確認できる)
+            apiVersion: platform.example.com/v1alpha1
+            kind: Database
+            status:
+              connection:
+                secretName: {{ printf "%s-app" $name | quote }}
+                host: {{ printf "%s-rw" $name | quote }}
+                port: 5432
+                databaseName: {{ $xr.spec.databaseName | quote }}
+    # 作ったリソースの準備ができたら(CNPG の Cluster の Ready が True になったら)、XR を Ready にする
+    - step: ready
+      functionRef:
+        name: crossplane-contrib-function-auto-ready

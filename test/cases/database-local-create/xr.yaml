@@ -1,0 +1,9 @@
+# 既定値(size: small、databaseName: app)で作る
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  size: small
+  databaseName: app
