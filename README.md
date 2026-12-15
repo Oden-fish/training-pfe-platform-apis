@@ -60,8 +60,11 @@ Dev Container(`.devcontainer/`)の中で実行します。Crossplane の CLI は
 make lint            # 例が XRD に合うか、関数のバージョンがそろっているか、パッケージが作れるか
 make test            # Composition を展開し(crossplane composition render)、期待値と比べる。Docker が必要
 make test UPDATE=1   # 期待値を作り直す。差分は git diff で確認してからコミットする
+make test RENDER_TIMEOUT=5m   # 1 ケースの制限時間(既定 3m)を延ばす
 make build           # dist/ にパッケージを作る
 ```
+
+`make test` は、最初に Crossplane 本体と関数のイメージを pull します(失敗したら 3 回まで試す)。
 
 KinD のクラスターで試すときは、パッケージを作らずに直接入れられます(Crossplane、CloudNativePG、Strimzi が入っていること)。
 

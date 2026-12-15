@@ -7,17 +7,42 @@
 #   observed.yaml  (任意)クラスターにすでにあるリソースの状態。作った後の様子(Ready になるか)を確かめるときに使う
 #   expected.yaml  期待する結果。UPDATE=1 で作り直す(差分は git diff で確認する)
 #
-# 関数はコンテナで動くので、Docker が必要。
+# Crossplane 本体と関数はコンテナで動くので、Docker が必要。
 set -euo pipefail
 
 : "${CROSSPLANE:?}" "${CROSSPLANE_VERSION:?}"
 UPDATE="${UPDATE:-}"
 # 実行するケース(ディレクトリ名のパターン)。例: CASES='database-*'
 CASES="${CASES:-*}"
+# 1 ケースの render の制限時間。render の既定(1m)では、イメージの pull が遅いときに足りないことがある
+RENDER_TIMEOUT="${RENDER_TIMEOUT:-3m}"
 
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+
+crossplane_image="xpkg.crossplane.io/crossplane/crossplane:$CROSSPLANE_VERSION"
+
+# render が使うイメージ(Crossplane 本体と関数)を先に pull しておく。
+# render は pull も制限時間(--timeout)の中で行うため、CI のようにキャッシュが無い環境では、
+# レジストリが遅いと pull だけで時間切れになる。ここでは、失敗したら間を空けてやり直す
+pull() {
+  local image="$1" i
+  for i in 1 2 3; do
+    if docker pull --quiet "$image" > /dev/null; then
+      return 0
+    fi
+    echo "pull に失敗しました($i 回目): $image" >&2
+    [[ $i -lt 3 ]] && sleep $((i * 10))
+  done
+  echo "NG: イメージを pull できません: $image" >&2
+  return 1
+}
+echo "== イメージの pull"
+for image in "$crossplane_image" $(awk '/package:/ { print $2 }' test/functions.yaml); do
+  echo "$image"
+  pull "$image"
+done
 
 failed=0
 for dir in test/cases/$CASES/; do
@@ -33,11 +58,11 @@ for dir in test/cases/$CASES/; do
 
   echo "== $name(apis/$api/composition-$composition.yaml)"
   "$CROSSPLANE" composition render "$dir/xr.yaml" "apis/$api/composition-$composition.yaml" test/functions.yaml \
-    --xrd "apis/$api/definition.yaml" --crossplane-version "$CROSSPLANE_VERSION" "${args[@]}" > "$work/$name.yaml"
+    --xrd "apis/$api/definition.yaml" --crossplane-version "$CROSSPLANE_VERSION" --timeout "$RENDER_TIMEOUT" "${args[@]}" > "$work/$name.yaml"
 
   # XR(status を含む)が XRD のスキーマに合うか。作ったリソース(CNPG や Strimzi など)のスキーマはここでは持たないので、確認しない
   "$CROSSPLANE" resource validate apis "$work/$name.yaml" --skip-success-results \
-    --crossplane-image "xpkg.crossplane.io/crossplane/crossplane:$CROSSPLANE_VERSION" > "$work/$name.validate" \
+    --crossplane-image "$crossplane_image" > "$work/$name.validate" \
     || { cat "$work/$name.validate"; failed=1; continue; }
 
   if [[ -n "$UPDATE" ]]; then
