@@ -1,0 +1,9 @@
+# Environment(composition-vcluster.yaml)が使う provider-helm。apis/crossplane.yaml の dependsOn と同じバージョン。
+# クラスターには training-pfe-platform-gitops が、権限(ClusterRoleBinding)と ClusterProviderConfig in-cluster と一緒に入れる。
+# make test は、このファイルから provider-helm のリソース(Release、ProviderConfig)のスキーマを取ってきて、Composition の結果を確かめる
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: crossplane-contrib-provider-helm
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-helm:v1.5.0

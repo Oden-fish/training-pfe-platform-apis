@@ -32,10 +32,13 @@ help: ## ターゲットの一覧を表示する
 lint: $(CROSSPLANE) ## XRD と例を確認し、パッケージが作れるか確かめる
 	@# 例(examples/)が XRD のスキーマに合うか
 	$(CROSSPLANE) resource validate apis examples --skip-success-results --crossplane-image $(CROSSPLANE_IMAGE)
-	@# テストで使う関数と、パッケージの依存(apis/crossplane.yaml)のバージョンがそろっているか
-	@diff <(awk '/package:/ { p = $$2 } /version:/ && p { print p ":" $$2; p = "" }' apis/crossplane.yaml | sort) \
+	@# テストで使う関数と Provider が、パッケージの依存(apis/crossplane.yaml)のバージョンとそろっているか
+	@diff <(awk '/kind: Function/ { f = 1 } /package:/ && f { p = $$2 } /version:/ && p { print p ":" $$2; p = ""; f = 0 }' apis/crossplane.yaml | sort) \
 	      <(awk '/package:/ { print $$2 }' test/functions.yaml | sort) \
 	  || { echo "NG: test/functions.yaml の関数を、apis/crossplane.yaml の dependsOn とそろえてください" >&2; exit 1; }
+	@diff <(awk '/kind: Provider/ { f = 1 } /package:/ && f { p = $$2 } /version:/ && p { print p ":" $$2; p = ""; f = 0 }' apis/crossplane.yaml | sort) \
+	      <(awk '/package:/ { print $$2 }' providers/helm/provider.yaml | sort) \
+	  || { echo "NG: providers/helm/provider.yaml を、apis/crossplane.yaml の dependsOn とそろえてください" >&2; exit 1; }
 	@# パッケージが作れるか(作ったものは捨てる)
 	$(CROSSPLANE) xpkg build --package-root=apis --examples-root=examples --package-file=$$(mktemp -d)/check.xpkg
 

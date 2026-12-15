@@ -1,0 +1,9 @@
+# 既定値(アプリを入れる)で作る。作り始め(まだ何も無い)
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: dev1
+  namespace: env-dev1
+spec:
+  app:
+    enabled: true

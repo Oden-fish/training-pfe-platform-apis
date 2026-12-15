@@ -15,3 +15,14 @@ data:
     project: example-project
     region: asia-northeast1
     network: projects/example-project/global/networks/platform
+  # environment/composition-vcluster.yaml が使う(テスト用の値。クラスターでは training-pfe-platform-gitops の values で決まる)
+  environment:
+    # アプリの chart とイメージの取得元(chart は oci://<registry>/loan-screening-application)
+    registry: registry.example.com/platform
+    # app.chartVersion を省略したときの chart のバージョン
+    appChartVersion: 1.0.0
+    # アプリの入口(共有の Gateway)と、URL のホスト名(<名前空間>.<ingressDomain>)とポート
+    gatewayName: shared
+    gatewayNamespace: gateway-system
+    ingressDomain: localhost
+    ingressPort: 8080

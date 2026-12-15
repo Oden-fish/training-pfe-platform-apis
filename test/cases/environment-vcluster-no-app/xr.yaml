@@ -1,0 +1,9 @@
+# アプリを入れない(空のクラスターだけ)
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: sandbox
+  namespace: env-dev1
+spec:
+  app:
+    enabled: false

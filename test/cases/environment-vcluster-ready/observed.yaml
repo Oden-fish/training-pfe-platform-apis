@@ -1,0 +1,51 @@
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  name: dev1-vcluster
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: vcluster
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: dev1-db
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: database
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: platform.example.com/v1alpha1
+kind: KeyValueStore
+metadata:
+  name: dev1-cache
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: cache
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: platform.example.com/v1alpha1
+kind: MessageBroker
+metadata:
+  name: dev1-broker
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: broker
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available

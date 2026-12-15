@@ -1,0 +1,9 @@
+# 既定値(アプリを入れる)で作る。vCluster とデータサービスの準備ができた後(アプリを入れる)
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: dev1
+  namespace: env-dev1
+spec:
+  app:
+    enabled: true

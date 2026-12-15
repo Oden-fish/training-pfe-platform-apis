@@ -7,7 +7,8 @@ metadata:
   name: platform-apis
   annotations:
     meta.crossplane.io/description: >-
-      アプリチームが使うデータサービスの API(Database、KeyValueStore、MessageBroker)。
+      アプリチームが使うデータサービスの API(Database、KeyValueStore、MessageBroker)と、
+      開発環境の API(Environment)。
     meta.crossplane.io/license: Apache-2.0
 spec:
   crossplane:
@@ -25,3 +26,11 @@ spec:
       kind: Function
       package: xpkg.crossplane.io/crossplane-contrib/function-auto-ready
       version: v0.7.5
+  # Environment(vCluster とアプリを Helm の chart で入れる)が使う Provider。
+  # 権限(ClusterRoleBinding)と、ホストのクラスターに入れるための ClusterProviderConfig in-cluster は、
+  # パッケージに入れられないので training-pfe-platform-gitops が入れる(Provider の設定も、そこで決める)。
+  # バージョンを変えるときは、providers/helm/provider.yaml と training-pfe-workshop の versions.env もそろえる
+    - apiVersion: pkg.crossplane.io/v1
+      kind: Provider
+      package: xpkg.crossplane.io/crossplane-contrib/provider-helm
+      version: v1.5.0

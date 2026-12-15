@@ -1,0 +1,38 @@
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  name: feature-x-vcluster
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: vcluster
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: feature-x-db
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: database
+status:
+  conditions:
+    - type: Ready
+      status: "False"
+      reason: Creating
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  name: feature-x-app
+  namespace: env-dev1
+  annotations:
+    crossplane.io/composition-resource-name: app
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available

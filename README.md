@@ -2,7 +2,7 @@
 
 プラットフォーム API: Crossplane の XRD / Composition / Function
 
-アプリチームが「データベースがほしい」「Kafka のトピックがほしい」と宣言するための API です。プラットフォームチームが作り、Crossplane の Configuration パッケージとして OCI レジストリに push します。クラスターには `training-pfe-platform-gitops` が入れます(バージョンもそこで決めます)。
+アプリチームが「データベースがほしい」「Kafka のトピックがほしい」「自分用の開発環境がほしい」と宣言するための API です。プラットフォームチームが作り、Crossplane の Configuration パッケージとして OCI レジストリに push します。クラスターには `training-pfe-platform-gitops` が入れます(バージョンもそこで決めます)。
 
 ## API
 
@@ -13,6 +13,7 @@
 | `Database` | `db` | `size`(small / medium)、`databaseName` | `secretName`(キー `host`、`port`、`dbname`、`username`、`password` など)、`host`、`port` | CloudNativePG の `Cluster` |
 | `KeyValueStore` | `kvs` | `size` | `url`(`redis://<ホスト>:6379`) | Valkey の `Deployment` と `Service` |
 | `MessageBroker` | `mb` | `size`、`topics`(名前とパーティションの数) | `bootstrapServers` | Strimzi の `Kafka`、`KafkaNodePool`、`KafkaTopic`、ambient 用の `NetworkPolicy` |
+| `Environment` | `env` | `app.enabled`(アプリを入れるか)、`app.chartVersion`、`app.tags`(サービスごとのイメージのタグ) | `vcluster`、`connectCommand`、`url` | vCluster、上の 3 つの XR、vCluster の中のアプリ(Composition `environments-vcluster`。下の「開発環境」) |
 
 例は [`examples/`](examples/) にあります。
 
@@ -68,16 +69,39 @@ Provider は、このパッケージの依存(`apis/crossplane.yaml` の `depend
 
 `KeyValueStore`(ElastiCache / Memorystore)と `MessageBroker`(Amazon MSK / Pub/Sub など)のクラウドの Composition は、同じ形で足せます。
 
+### 開発環境(`Environment`)
+
+`Environment` は、アプリチームが自分用の開発環境を作るための API です(Ch6)。1 つ作ると、Composition `environments-vcluster` が次を作ります。
+
+1. vCluster(同じ名前空間に、仮想の Kubernetes クラスター)。provider-helm の `Release` で vCluster の chart を入れる。
+2. `app.enabled: true` のとき、データベース、キャッシュ、Kafka(`Database`、`KeyValueStore`、`MessageBroker`)をホスト側に作る。vCluster の中に作ると重いため、ホスト側のものを vCluster に見せる(Secret とサービスを vCluster に同期する)。
+3. それらの準備ができたら、vCluster の中に与信審査アプリの chart を入れる(`app.chartVersion`、`app.tags` でバージョンを選ぶ)。
+4. 共有の Gateway に `HTTPRoute` を作り、`http://<名前空間>.<ingressDomain>:<ingressPort>/` で画面を開けるようにする(`status.url`)。
+
+```bash
+kubectl create namespace env-alice
+kubectl apply -n env-alice -f examples/environment.yaml
+kubectl get env -n env-alice                   # READY が True になるまで待つ(数分)
+vcluster connect example-env -n env-alice      # vCluster の中に入る(status.connectCommand)
+```
+
+- **1 つの名前空間に、`Environment` は 1 つだけ**作れます(vCluster が 1 つの名前空間に 1 つしか置けないため)。環境ごとに名前空間を作ってください。
+- 消すときは、先に `Environment` を消し、中のリソース(`kubectl get releases.helm.m.crossplane.io,mb -n <名前空間>`)が消えてから名前空間を消します。名前空間ごと消すと `KafkaTopic` が残って止まります(上の `MessageBroker` の説明)。
+- `app.enabled` は、作った後に変えられません。
+- 使うには、provider-helm(`apis/crossplane.yaml` の `dependsOn` に入れている)と、その `ClusterProviderConfig` `in-cluster`、`EnvironmentConfig` `platform-settings` の `environment`(イメージのレジストリ、アプリの chart の既定のバージョン、Gateway、ホスト名)が要ります。どれも `training-pfe-platform-gitops` が入れます。
+
 ## 構成
 
 ```
 apis/                       パッケージの中身(make build でまとめる)
-├── crossplane.yaml         パッケージの情報と、依存する関数(function-go-templating、function-auto-ready)
+├── crossplane.yaml         パッケージの情報と、依存する関数(function-go-templating、function-auto-ready)と Provider(provider-helm)
 ├── database/               XRD(definition.yaml)と Composition(composition-<どこに作るか>.yaml。local、aws、gcp)
 ├── keyvaluestore/
-└── messagebroker/
+├── messagebroker/
+└── environment/            開発環境(Composition は vcluster)
 examples/                   アプリチームが書く XR の例(パッケージにも入る)
 providers/<aws|gcp>/        クラウドの Composition が使う Provider と ClusterProviderConfig(パッケージには入らない)
+providers/helm/             Environment が使う provider-helm(make test のスキーマの確認用。入れるのは dependsOn と platform-gitops)
 test/
 ├── functions.yaml          make test で使う関数(apis/crossplane.yaml とバージョンをそろえる)
 ├── extra-resources.yaml    make test で Composition に渡す、クラスターの設定(EnvironmentConfig platform-settings)
@@ -113,7 +137,7 @@ make build           # dist/ にパッケージを作る
 
 `make test` は、最初に Crossplane 本体と関数のイメージを pull します(失敗したら 3 回まで試す)。
 
-KinD のクラスターで試すときは、パッケージを作らずに直接入れられます(Crossplane、CloudNativePG、Strimzi が入っていること)。
+KinD のクラスターで試すときは、パッケージを作らずに直接入れられます(Crossplane、CloudNativePG、Strimzi が入っていること。`Environment` には、`training-pfe-platform-gitops` が入れる provider-helm と `platform-settings` も要る)。
 
 ```bash
 make deploy-local    # XRD、Composition、関数を直接入れる

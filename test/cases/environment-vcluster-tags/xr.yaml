@@ -1,0 +1,12 @@
+# chart のバージョンと、一部のサービスのタグを指定する。アプリを入れた後に、データサービスが一時的に Ready でなくなった
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: feature-x
+  namespace: env-dev1
+spec:
+  app:
+    enabled: true
+    chartVersion: 0.0.0-sha-1234567
+    tags:
+      status: sha-abcdef0

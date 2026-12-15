@@ -1,0 +1,13 @@
+# アプリチームが書く Environment の例(kubectl apply -n <名前空間> -f examples/environment.yaml)。
+# 与信審査アプリと、それが使うデータサービスが入った、自分専用のクラスター(vCluster)ができる。
+# 1 つの名前空間に作れる環境は 1 つだけ(例: kubectl create namespace env-example を先に実行する)
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: example-env
+spec:
+  app:
+    enabled: true
+    # 自分のサービスの新しいイメージを試すときは、タグを書く(省略したサービスは chart の既定のタグ)
+    # tags:
+    #   status: sha-1a2b3c4
