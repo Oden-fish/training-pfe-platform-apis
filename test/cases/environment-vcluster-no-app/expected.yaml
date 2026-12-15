@@ -1,0 +1,109 @@
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: sandbox
+  namespace: env-dev1
+spec:
+  crossplane:
+    resourceRefs:
+    - apiVersion: helm.m.crossplane.io/v1beta1
+      kind: ProviderConfig
+      name: sandbox-vcluster
+    - apiVersion: helm.m.crossplane.io/v1beta1
+      kind: Release
+      name: sandbox-vcluster
+status:
+  conditions:
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: WatchCircuitClosed
+    status: "True"
+    type: Responsive
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: ReconcileSuccess
+    status: "True"
+    type: Synced
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    message: 'Unready resources: vcluster'
+    reason: Creating
+    status: "False"
+    type: Ready
+  connectCommand: vcluster connect sandbox -n env-dev1
+  vcluster: sandbox
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: vcluster
+    crossplane.io/external-name: sandbox
+  labels:
+    crossplane.io/composite: sandbox
+  name: sandbox-vcluster
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: sandbox
+    uid: d19ca049-3e6b-51b8-8f95-3892e55e14f5
+spec:
+  forProvider:
+    chart:
+      name: vcluster
+      repository: https://charts.loft.sh
+      version: 0.38.0
+    namespace: env-dev1
+    values:
+      controlPlane:
+        distro:
+          k8s:
+            enabled: true
+        proxy:
+          extraSANs:
+          - sandbox.env-dev1.svc
+        statefulSet:
+          persistence:
+            volumeClaim:
+              retentionPolicy: Delete
+              size: 1Gi
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 50m
+              memory: 256Mi
+      exportKubeConfig:
+        additionalSecrets:
+        - name: sandbox-kubeconfig
+          server: https://sandbox.env-dev1.svc:443
+    wait: true
+    waitTimeout: 10m
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: in-cluster
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: ProviderConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: vcluster-config
+  labels:
+    crossplane.io/composite: sandbox
+  name: sandbox-vcluster
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: sandbox
+    uid: d19ca049-3e6b-51b8-8f95-3892e55e14f5
+spec:
+  credentials:
+    secretRef:
+      key: config
+      name: sandbox-kubeconfig
+      namespace: env-dev1
+    source: Secret

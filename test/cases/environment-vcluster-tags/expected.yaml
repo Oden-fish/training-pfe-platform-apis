@@ -1,0 +1,318 @@
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Environment
+metadata:
+  name: feature-x
+  namespace: env-dev1
+spec:
+  crossplane:
+    resourceRefs:
+    - apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      name: feature-x
+    - apiVersion: helm.m.crossplane.io/v1beta1
+      kind: ProviderConfig
+      name: feature-x-vcluster
+    - apiVersion: helm.m.crossplane.io/v1beta1
+      kind: Release
+      name: feature-x-app
+    - apiVersion: helm.m.crossplane.io/v1beta1
+      kind: Release
+      name: feature-x-vcluster
+    - apiVersion: platform.example.com/v1alpha1
+      kind: Database
+      name: feature-x-db
+    - apiVersion: platform.example.com/v1alpha1
+      kind: KeyValueStore
+      name: feature-x-cache
+    - apiVersion: platform.example.com/v1alpha1
+      kind: MessageBroker
+      name: feature-x-broker
+    - apiVersion: protection.crossplane.io/v1beta1
+      kind: Usage
+      name: feature-x-app-uses-vcluster
+status:
+  chartVersion: 0.0.0-sha-1234567
+  conditions:
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: WatchCircuitClosed
+    status: "True"
+    type: Responsive
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: ReconcileSuccess
+    status: "True"
+    type: Synced
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    message: 'Unready resources: broker, cache, database, and 1 more'
+    reason: Creating
+    status: "False"
+    type: Ready
+  connectCommand: vcluster connect feature-x -n env-dev1
+  url: http://env-dev1.localhost:8080/
+  vcluster: feature-x
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: app
+    crossplane.io/external-name: loan
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-app
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  forProvider:
+    chart:
+      name: loan-screening-application
+      repository: oci://registry.example.com/platform
+      version: 0.0.0-sha-1234567
+    namespace: default
+    values:
+      gateway:
+        enabled: false
+      image:
+        registry: registry.example.com/platform
+      kafka:
+        bootstrapServers: feature-x-broker-kafka-bootstrap.env-dev1.svc:9092
+        enabled: false
+      postgresql:
+        enabled: false
+        existingSecret: feature-x-db-app
+      services:
+        status:
+          tag: sha-abcdef0
+      valkey:
+        enabled: false
+        url: redis://feature-x-cache.env-dev1.svc:6379
+    wait: true
+    waitTimeout: 10m
+  providerConfigRef:
+    kind: ProviderConfig
+    name: feature-x-vcluster
+---
+apiVersion: platform.example.com/v1alpha1
+kind: MessageBroker
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: broker
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-broker
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  size: small
+  topics:
+  - name: loan-application-events
+---
+apiVersion: platform.example.com/v1alpha1
+kind: KeyValueStore
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: cache
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-cache
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  size: small
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: database
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-db
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  databaseName: loan
+  size: small
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: route
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  hostnames:
+  - env-dev1.localhost
+  parentRefs:
+  - name: shared
+    namespace: gateway-system
+  rules:
+  - backendRefs:
+    - name: feature-x-portal
+      port: 80
+  - backendRefs:
+    - name: feature-x-mailpit
+      port: 8025
+    matches:
+    - path:
+        type: PathPrefix
+        value: /mailpit
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: usage-vcluster
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-app-uses-vcluster
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  by:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: feature-x-app
+  of:
+    apiVersion: helm.m.crossplane.io/v1beta1
+    kind: Release
+    resourceRef:
+      name: feature-x-vcluster
+  replayDeletion: true
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: Release
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: vcluster
+    crossplane.io/external-name: feature-x
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-vcluster
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  forProvider:
+    chart:
+      name: vcluster
+      repository: https://charts.loft.sh
+      version: 0.38.0
+    namespace: env-dev1
+    values:
+      controlPlane:
+        distro:
+          k8s:
+            enabled: true
+        proxy:
+          extraSANs:
+          - feature-x.env-dev1.svc
+        statefulSet:
+          persistence:
+            volumeClaim:
+              retentionPolicy: Delete
+              size: 1Gi
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 50m
+              memory: 256Mi
+      exportKubeConfig:
+        additionalSecrets:
+        - name: feature-x-kubeconfig
+          server: https://feature-x.env-dev1.svc:443
+      networking:
+        advanced:
+          fallbackHostCluster: true
+        replicateServices:
+          fromHost:
+          - from: env-dev1/feature-x-db-rw
+            to: default/feature-x-db-rw
+          toHost:
+          - from: default/loan-portal-service
+            to: feature-x-portal
+          - from: default/loan-mailpit
+            to: feature-x-mailpit
+      sync:
+        fromHost:
+          secrets:
+            enabled: true
+            mappings:
+              byName:
+                env-dev1/feature-x-db-app: default/feature-x-db-app
+    wait: true
+    waitTimeout: 10m
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: in-cluster
+---
+apiVersion: helm.m.crossplane.io/v1beta1
+kind: ProviderConfig
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: vcluster-config
+  labels:
+    crossplane.io/composite: feature-x
+  name: feature-x-vcluster
+  namespace: env-dev1
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Environment
+    name: feature-x
+    uid: 8587fdee-a599-5953-ac3c-63115f6edff0
+spec:
+  credentials:
+    secretRef:
+      key: config
+      name: feature-x-kubeconfig
+      namespace: env-dev1
+    source: Secret

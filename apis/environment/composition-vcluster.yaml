@@ -1,0 +1,321 @@
+# Environment を、同じクラスターの vCluster で作る。
+#
+#   ホストのクラスターの、XR と同じ名前空間(例: env-dev1)
+#   ├── vCluster <名前>(Helm の Release。provider-helm が入れる)
+#   │     └── 与信審査アプリ(Helm の Release。provider-helm が、vCluster の API に接続して入れる)
+#   ├── Database <名前>-db、KeyValueStore <名前>-cache、MessageBroker <名前>-broker(Ch5 のプラットフォームの API)
+#   └── HTTPRoute <名前>(共有の Gateway から、vCluster の中のポータルへ)
+#
+# 1 つの名前空間に作れる環境は 1 つだけ(vCluster は、1 つの名前空間に 1 つしか作れない)。
+# アプリの URL は http://<名前空間>.<ingressDomain>:<ingressPort>/ になる。
+#
+# データサービスは vCluster の中ではなく、ホストの名前空間に作る。vCluster の中には CloudNativePG や Strimzi が無く、
+# 環境ごとにオペレーターを入れるとメモリが足りなくなるため。vCluster の中のアプリからは、次のように見える。
+# - DB の接続情報の Secret と、DB の Service: vCluster がホストから同じ名前で取り込む(sync.fromHost、replicateServices.fromHost)
+# - Valkey と Kafka: ホストの名前(<Service>.<名前空間>.svc)で接続する(networking.advanced.fallbackHostCluster)
+#
+# クラスターごとに違う値(イメージと chart の取得元、Gateway、URL)は、パッケージに書かず、
+# EnvironmentConfig platform-settings の environment から読む(training-pfe-platform-gitops が作る)。
+#
+# 使う前に、provider-helm と、ホストのクラスターに Helm の chart を入れるための ClusterProviderConfig in-cluster が要る
+# (training-pfe-platform-gitops が入れる)。
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: environments-vcluster
+  labels:
+    # XR の spec.crossplane.compositionSelector で選ぶときのラベル(どこに作るか)
+    provider: vcluster
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: Environment
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.metadata.name }}
+            {{- $ns := $xr.metadata.namespace }}
+            {{- $app := $xr.spec.app }}
+            {{- /* vCluster の chart のバージョン。training-pfe-workshop の versions.env の VCLUSTER_VERSION(v を除く) */}}
+            {{- $vclusterVersion := "0.38.0" }}
+            {{- /* vCluster の中で、アプリを入れる名前空間 */}}
+            {{- $appNamespace := "default" }}
+            {{- /* すでにあるリソース(composition-resource-name ごと) */}}
+            {{- $observed := dict }}
+            {{- with .observed.resources }}
+            {{- $observed = . }}
+            {{- end }}
+            {{- /* リソースの Ready が True か */}}
+            {{- $ready := dict }}
+            {{- range $key, $r := $observed }}
+            {{- range $r.resource.status.conditions }}
+            {{- if and (eq .type "Ready") (eq .status "True") }}
+            {{- $_ := set $ready $key true }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            # プラットフォームの設定(EnvironmentConfig platform-settings)を、Crossplane に読み込ませる
+            apiVersion: meta.gotemplating.fn.crossplane.io/v1alpha1
+            kind: ExtraResources
+            requirements:
+              settings:
+                apiVersion: apiextensions.crossplane.io/v1beta1
+                kind: EnvironmentConfig
+                matchName: platform-settings
+            {{- /* 1 回目の呼び出しでは、まだ読み込まれていない。読み込まれた後(2 回目)にリソースを作る */}}
+            {{- with .extraResources }}
+            {{- $found := index . "settings" }}
+            {{- if not $found.items }}
+            {{- fail "EnvironmentConfig platform-settings がありません(training-pfe-platform-gitops が作ります)" }}
+            {{- end }}
+            {{- $settings := (index $found.items 0).resource.data.environment }}
+            {{- if not $settings }}
+            {{- fail "EnvironmentConfig platform-settings に environment がありません(training-pfe-platform-gitops が作ります)" }}
+            {{- end }}
+            {{- $chartVersion := $app.chartVersion | default $settings.appChartVersion }}
+            {{- /* 1 つの名前空間に環境は 1 つなので、ホスト名は名前空間で決める */}}
+            {{- $host := printf "%s.%s" $ns $settings.ingressDomain }}
+            ---
+            # vCluster。ホストの名前空間に、API サーバーなどを 1 つの Pod(StatefulSet)で動かす
+            apiVersion: helm.m.crossplane.io/v1beta1
+            kind: Release
+            metadata:
+              name: {{ printf "%s-vcluster" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "vcluster" }}
+                # Helm のリリースの名前(= vCluster の名前)
+                crossplane.io/external-name: {{ $name | quote }}
+            spec:
+              forProvider:
+                chart:
+                  repository: https://charts.loft.sh
+                  name: vcluster
+                  version: {{ $vclusterVersion | quote }}
+                namespace: {{ $ns | quote }}
+                # vCluster が動き出してから Ready にする(アプリを入れるのは、その後)
+                wait: true
+                waitTimeout: 10m
+                values:
+                  controlPlane:
+                    distro:
+                      k8s:
+                        enabled: true
+                    # API サーバーの証明書に、ホストのクラスターの中から接続するときの名前を入れる(下の exportKubeConfig)。
+                    # 既定では <名前> と <名前>.<名前空間> だけで、.svc 付きの名前が入っていない
+                    proxy:
+                      extraSANs:
+                        - {{ printf "%s.%s.svc" $name $ns | quote }}
+                    statefulSet:
+                      resources:
+                        requests: { cpu: 50m, memory: 256Mi }
+                        limits: { memory: 1Gi }
+                      persistence:
+                        volumeClaim:
+                          size: 1Gi
+                          # 環境を消したら、vCluster のデータ(PVC)も消す
+                          retentionPolicy: Delete
+                  # provider-helm がアプリを入れるときに使う kubeconfig を、Secret <名前>-kubeconfig に作る。
+                  # 接続先はホストのクラスターの中の Service。既定の Secret vc-<名前>(接続先 https://localhost:8443)は、
+                  # vcluster connect が手元から port-forward で接続するときに使うので、変えない
+                  exportKubeConfig:
+                    additionalSecrets:
+                      - name: {{ printf "%s-kubeconfig" $name | quote }}
+                        server: {{ printf "https://%s.%s.svc:443" $name $ns | quote }}
+                  {{- if $app.enabled }}
+                  sync:
+                    fromHost:
+                      # DB の接続情報の Secret を、vCluster の中に同じ名前で取り込む
+                      secrets:
+                        enabled: true
+                        mappings:
+                          byName:
+                            {{ printf "%s/%s-db-app" $ns $name | quote }}: {{ printf "%s/%s-db-app" $appNamespace $name | quote }}
+                  networking:
+                    # vCluster の中から、ホストの Service の名前(<Service>.<名前空間>.svc)を引けるようにする(Valkey と Kafka)
+                    advanced:
+                      fallbackHostCluster: true
+                    replicateServices:
+                      # DB の Secret の host は名前空間を含まない名前(<名前>-db-rw)なので、Service を同じ名前で取り込む
+                      fromHost:
+                        - from: {{ printf "%s/%s-db-rw" $ns $name | quote }}
+                          to: {{ printf "%s/%s-db-rw" $appNamespace $name | quote }}
+                      # ポータルと Mailpit の画面を、ホストの名前空間に決まった名前で出す(下の HTTPRoute から使う)
+                      toHost:
+                        - from: {{ printf "%s/loan-portal-service" $appNamespace | quote }}
+                          to: {{ printf "%s-portal" $name | quote }}
+                        - from: {{ printf "%s/loan-mailpit" $appNamespace | quote }}
+                          to: {{ printf "%s-mailpit" $name | quote }}
+                  {{- end }}
+              providerConfigRef:
+                kind: ClusterProviderConfig
+                name: in-cluster
+            ---
+            # vCluster の API に接続するための設定。vCluster が作る Secret <名前>-kubeconfig の kubeconfig を使う
+            apiVersion: helm.m.crossplane.io/v1beta1
+            kind: ProviderConfig
+            metadata:
+              name: {{ printf "%s-vcluster" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "vcluster-config" }}
+                # 状態(Ready)を持たないリソースなので、作ったら準備ができたとみなす
+                gotemplating.fn.crossplane.io/ready: "True"
+            spec:
+              credentials:
+                source: Secret
+                secretRef:
+                  namespace: {{ $ns | quote }}
+                  name: {{ printf "%s-kubeconfig" $name | quote }}
+                  key: config
+            {{- if $app.enabled }}
+            ---
+            # アプリが使うデータサービス(Ch5 のプラットフォームの API)。XR から、ほかの API の XR を作れる
+            apiVersion: platform.example.com/v1alpha1
+            kind: Database
+            metadata:
+              name: {{ printf "%s-db" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "database" }}
+            spec:
+              size: small
+              databaseName: loan
+            ---
+            apiVersion: platform.example.com/v1alpha1
+            kind: KeyValueStore
+            metadata:
+              name: {{ printf "%s-cache" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "cache" }}
+            spec:
+              size: small
+            ---
+            apiVersion: platform.example.com/v1alpha1
+            kind: MessageBroker
+            metadata:
+              name: {{ printf "%s-broker" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "broker" }}
+            spec:
+              size: small
+              topics:
+                - name: loan-application-events
+            {{- /*
+              アプリは、vCluster とデータサービスの準備ができてから入れる(先に入れると、DB に接続できずに起動を繰り返す)。
+              一度入れたら、データサービスが一時的に Ready でなくなっても消さない(条件を満たさないと desired から外れて消えるため)
+            */}}
+            {{- if or (hasKey $observed "app") (and $ready.vcluster $ready.database $ready.cache $ready.broker) }}
+            ---
+            # 与信審査アプリ。vCluster の中に入れる
+            apiVersion: helm.m.crossplane.io/v1beta1
+            kind: Release
+            metadata:
+              name: {{ printf "%s-app" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "app" }}
+                crossplane.io/external-name: loan
+            spec:
+              forProvider:
+                chart:
+                  repository: {{ printf "oci://%s" $settings.registry | quote }}
+                  name: loan-screening-application
+                  version: {{ $chartVersion | quote }}
+                namespace: {{ $appNamespace | quote }}
+                # アプリが動き出してから Ready にする(環境の READY が True なら、アプリを使える)
+                wait: true
+                waitTimeout: 10m
+                values:
+                  image:
+                    registry: {{ $settings.registry | quote }}
+                  {{- with $app.tags }}
+                  services:
+                    {{- range $service, $tag := . }}
+                    {{ $service }}:
+                      tag: {{ $tag | quote }}
+                    {{- end }}
+                  {{- end }}
+                  # 入口はホスト側の HTTPRoute(下)で作る。vCluster の中には Gateway API が無い
+                  gateway:
+                    enabled: false
+                  postgresql:
+                    enabled: false
+                    existingSecret: {{ printf "%s-db-app" $name | quote }}
+                  kafka:
+                    enabled: false
+                    bootstrapServers: {{ printf "%s-broker-kafka-bootstrap.%s.svc:9092" $name $ns | quote }}
+                  valkey:
+                    enabled: false
+                    url: {{ printf "redis://%s-cache.%s.svc:6379" $name $ns | quote }}
+              providerConfigRef:
+                kind: ProviderConfig
+                name: {{ printf "%s-vcluster" $name | quote }}
+            ---
+            # 消す順序: アプリ(vCluster の中の Helm のリリース)が消えるまで、vCluster を消させない。
+            # 先に vCluster が消えると、provider-helm がアプリを消せずに止まるため
+            apiVersion: protection.crossplane.io/v1beta1
+            kind: Usage
+            metadata:
+              name: {{ printf "%s-app-uses-vcluster" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "usage-vcluster" }}
+            spec:
+              of:
+                apiVersion: helm.m.crossplane.io/v1beta1
+                kind: Release
+                resourceRef:
+                  name: {{ printf "%s-vcluster" $name | quote }}
+              by:
+                apiVersion: helm.m.crossplane.io/v1beta1
+                kind: Release
+                resourceRef:
+                  name: {{ printf "%s-app" $name | quote }}
+              replayDeletion: true
+            {{- end }}
+            ---
+            # アプリの入口。共有の Gateway から、vCluster がホストに出したポータルと Mailpit の Service へ
+            apiVersion: gateway.networking.k8s.io/v1
+            kind: HTTPRoute
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "route" }}
+                gotemplating.fn.crossplane.io/ready: "True"
+            spec:
+              parentRefs:
+                - name: {{ $settings.gatewayName | quote }}
+                  namespace: {{ $settings.gatewayNamespace | quote }}
+              hostnames:
+                - {{ $host | quote }}
+              rules:
+                - backendRefs:
+                    - name: {{ printf "%s-portal" $name | quote }}
+                      port: 80
+                - matches:
+                    - path: { type: PathPrefix, value: /mailpit }
+                  backendRefs:
+                    - name: {{ printf "%s-mailpit" $name | quote }}
+                      port: 8025
+            {{- end }}
+            ---
+            # XR の status に、接続のしかたを書く(アプリチームは kubectl get env で確認できる)
+            apiVersion: platform.example.com/v1alpha1
+            kind: Environment
+            status:
+              vcluster: {{ $name | quote }}
+              connectCommand: {{ printf "vcluster connect %s -n %s" $name $ns | quote }}
+              {{- if $app.enabled }}
+              url: {{ printf "http://%s%s/" $host (ne (toString $settings.ingressPort) "80" | ternary (printf ":%v" $settings.ingressPort) "") | quote }}
+              chartVersion: {{ $chartVersion | quote }}
+              {{- end }}
+            {{- end }}
+    # 作ったリソースの準備ができたら(vCluster、データサービス、アプリの Ready が True になったら)、XR を Ready にする
+    - step: ready
+      functionRef:
+        name: crossplane-contrib-function-auto-ready

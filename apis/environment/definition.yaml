@@ -1,0 +1,84 @@
+# Environment: アプリチームが使う、自分専用の開発環境(Kubernetes のクラスター)。
+# 1 つの名前空間に作れる環境は 1 つだけ(vCluster は、1 つの名前空間に 1 つしか作れない)。環境ごとに名前空間を用意する。
+# アプリチームは「アプリを入れるか」「どのバージョンを試すか」だけを書く。クラスターの作り方(vCluster)や、
+# アプリが使うデータサービス(Database、KeyValueStore、MessageBroker)の用意は、プラットフォームチームが Composition で決める。
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: environments.platform.example.com
+spec:
+  scope: Namespaced
+  group: platform.example.com
+  names:
+    kind: Environment
+    plural: environments
+    shortNames: [env]
+  # compositionSelector を書かないときに使う Composition
+  defaultCompositionRef:
+    name: environments-vcluster
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      # kubectl get で表示する列。SYNCED、READY、COMPOSITION、AGE は Crossplane が自動で足す
+      additionalPrinterColumns:
+        - name: APP
+          type: boolean
+          jsonPath: .spec.app.enabled
+        - name: URL
+          type: string
+          jsonPath: .status.url
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: >-
+            開発環境。接続のしかたは status.connectCommand、アプリの URL は status.url に入る。
+            1 つの名前空間に作れる環境は 1 つだけ(vCluster の制約)
+          properties:
+            spec:
+              type: object
+              properties:
+                app:
+                  type: object
+                  description: 環境に入れる与信審査アプリ
+                  # 既定値は、下の CEL のルール(enabled を参照する)を満たす形で書く
+                  default:
+                    enabled: true
+                  properties:
+                    enabled:
+                      type: boolean
+                      description: アプリと、アプリが使うデータサービス(PostgreSQL、Valkey、Kafka)を入れるか。false なら空のクラスターだけを作る
+                      default: true
+                    chartVersion:
+                      type: string
+                      description: アプリの chart(loan-screening-application)のバージョン。省略するとプラットフォームの既定のバージョン
+                    tags:
+                      type: object
+                      description: サービスのイメージのタグ(例 sha-1a2b3c4)。省略したサービスは chart の既定のタグ。自分のサービスの新しいイメージを試すときに使う
+                      properties:
+                        application:
+                          type: string
+                        status:
+                          type: string
+                        notification:
+                          type: string
+                        portal:
+                          type: string
+                  x-kubernetes-validations:
+                    - rule: self.enabled == oldSelf.enabled
+                      message: app.enabled は作った後に変えられません(環境を作り直してください)
+            status:
+              type: object
+              properties:
+                vcluster:
+                  type: string
+                  description: vCluster の名前(この名前空間にある)
+                connectCommand:
+                  type: string
+                  description: 環境のクラスターに接続するコマンド
+                url:
+                  type: string
+                  description: アプリの URL(app.enabled が true のとき)
+                chartVersion:
+                  type: string
+                  description: 入れたアプリの chart のバージョン
