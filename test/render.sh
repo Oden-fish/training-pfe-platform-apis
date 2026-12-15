@@ -7,6 +7,10 @@
 #   observed.yaml  (任意)クラスターにすでにあるリソースの状態。作った後の様子(Ready になるか)を確かめるときに使う
 #   expected.yaml  期待する結果。UPDATE=1 で作り直す(差分は git diff で確認する)
 #
+# どのケースにも、クラスターの設定(test/extra-resources.yaml の EnvironmentConfig platform-settings)を渡す。
+# Composition が作る Provider のリソース(RDS、Cloud SQL、Helm の Release など)は、providers/*/provider.yaml の
+# Provider のパッケージからスキーマを取ってきて確かめる(初回はダウンロードに時間がかかる)。
+#
 # Crossplane 本体と関数はコンテナで動くので、Docker が必要。
 set -euo pipefail
 
@@ -44,6 +48,9 @@ for image in "$crossplane_image" $(awk '/package:/ { print $2 }' test/functions.
   pull "$image"
 done
 
+# スキーマの取得元: このリポジトリの XRD と、Composition が使う Provider
+extensions="apis$(printf ',%s' providers/*/provider.yaml)"
+
 failed=0
 for dir in test/cases/$CASES/; do
   name="$(basename "$dir")"
@@ -58,10 +65,12 @@ for dir in test/cases/$CASES/; do
 
   echo "== $name(apis/$api/composition-$composition.yaml)"
   "$CROSSPLANE" composition render "$dir/xr.yaml" "apis/$api/composition-$composition.yaml" test/functions.yaml \
-    --xrd "apis/$api/definition.yaml" --crossplane-version "$CROSSPLANE_VERSION" --timeout "$RENDER_TIMEOUT" "${args[@]}" > "$work/$name.yaml"
+    --xrd "apis/$api/definition.yaml" --crossplane-version "$CROSSPLANE_VERSION" --timeout "$RENDER_TIMEOUT" \
+    --extra-resources test/extra-resources.yaml "${args[@]}" > "$work/$name.yaml"
 
-  # XR(status を含む)が XRD のスキーマに合うか。作ったリソース(CNPG や Strimzi など)のスキーマはここでは持たないので、確認しない
-  "$CROSSPLANE" resource validate apis "$work/$name.yaml" --skip-success-results \
+  # XR(status を含む)と、作った XR や Provider のリソースが、スキーマに合うか。
+  # CNPG、Strimzi、Gateway API のリソースのスキーマはここでは持たないので、確認しない
+  "$CROSSPLANE" resource validate "$extensions" "$work/$name.yaml" --skip-success-results \
     --crossplane-image "$crossplane_image" > "$work/$name.validate" \
     || { cat "$work/$name.validate"; failed=1; continue; }
 

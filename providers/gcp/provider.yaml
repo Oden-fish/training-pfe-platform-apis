@@ -1,0 +1,9 @@
+# Google Cloud の Provider(Cloud SQL の部分だけ)。composition-gcp.yaml を使うときに入れる。
+# provider-family-gcp(認証の設定 ClusterProviderConfig など)は、依存として Crossplane が入れる。
+# make test は、このファイルから Cloud SQL のリソースのスキーマを取ってきて、Composition の結果を確かめる
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: crossplane-contrib-provider-gcp-sql
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-gcp-sql:v3.2.0

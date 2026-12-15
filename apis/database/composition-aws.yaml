@@ -1,0 +1,139 @@
+# Database を、AWS の RDS for PostgreSQL で作る(コード例。勉強会の KinD のクラスターでは動かさない)。
+#
+# アプリへの約束は composition-local.yaml と同じにする。Secret <名前>-app に host、port、dbname、username、password を入れ、
+# status.connection で返す。アプリの chart は、どちらの Composition で作った DB にも、同じ設定で接続できる。
+# (uri と jdbc-uri は CloudNativePG だけが作るキーなので、ここでは作らない)
+#
+# 使う前に、プラットフォームチームが次を用意する(providers/aws/ を参照)。
+# - Provider(provider-aws-rds)と、AWS の認証情報を持つ ClusterProviderConfig default
+# - VPC、DB 用のサブネットグループ、セキュリティグループ(Crossplane の外で、または別の Composition で作る)
+# - EnvironmentConfig platform-settings の aws(リージョン、サブネットグループ、セキュリティグループ)。
+#   AWS のアカウントごとに違う値は、パッケージ(この Composition)に書かず、クラスターの設定から読む
+#
+# アプリチームは、XR に次のように書いてこの Composition を選ぶ(書かなければ databases-local)。
+#   spec:
+#     crossplane:
+#       compositionSelector:
+#         matchLabels:
+#           provider: aws
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: databases-aws
+  labels:
+    provider: aws
+spec:
+  compositeTypeRef:
+    apiVersion: platform.example.com/v1alpha1
+    kind: Database
+  mode: Pipeline
+  pipeline:
+    - step: render
+      functionRef:
+        name: crossplane-contrib-function-go-templating
+      input:
+        apiVersion: gotemplating.fn.crossplane.io/v1beta1
+        kind: GoTemplate
+        source: Inline
+        inline:
+          template: |
+            {{- $xr := .observed.composite.resource }}
+            {{- $name := $xr.metadata.name }}
+            {{- $db := $xr.spec.databaseName }}
+            {{- /* 大きさごとの設定。値を変えるときは XRD の size の説明もそろえる(台数の代わりに Multi-AZ にする) */}}
+            {{- $sizes := dict
+                  "small"  (dict "instanceClass" "db.t4g.micro"  "storage" 20 "multiAz" false)
+                  "medium" (dict "instanceClass" "db.t4g.medium" "storage" 50 "multiAz" true) }}
+            {{- $size := index $sizes $xr.spec.size }}
+            {{- /* RDS のアドレス(インスタンスができてから決まる) */}}
+            {{- $host := "" }}
+            {{- with .observed.resources }}
+            {{- with index . "instance" }}
+            {{- $host = .resource.status.atProvider.address | default "" }}
+            {{- end }}
+            {{- end }}
+            # プラットフォームの設定(EnvironmentConfig platform-settings)を、Crossplane に読み込ませる
+            apiVersion: meta.gotemplating.fn.crossplane.io/v1alpha1
+            kind: ExtraResources
+            requirements:
+              settings:
+                apiVersion: apiextensions.crossplane.io/v1beta1
+                kind: EnvironmentConfig
+                matchName: platform-settings
+            {{- /* 1 回目の呼び出しでは、まだ読み込まれていない。読み込まれた後(2 回目)にリソースを作る */}}
+            {{- with .extraResources }}
+            {{- $found := index . "settings" }}
+            {{- if not $found.items }}
+            {{- fail "EnvironmentConfig platform-settings がありません(providers/aws/ を参照)" }}
+            {{- end }}
+            {{- $aws := (index $found.items 0).resource.data.aws }}
+            {{- if not $aws }}
+            {{- fail "EnvironmentConfig platform-settings に aws がありません(providers/aws/ を参照)" }}
+            {{- end }}
+            ---
+            # 接続情報の Secret。RDS の Provider が、password のキーに作ったパスワードを書き込む(autoGeneratePassword)。
+            # host は、RDS のインスタンスができてから(アドレスが決まってから)入る
+            apiVersion: v1
+            kind: Secret
+            metadata:
+              name: {{ printf "%s-app" $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "secret" }}
+            type: Opaque
+            data:
+              {{- with $host }}
+              host: {{ . | b64enc }}
+              {{- end }}
+              port: {{ "5432" | b64enc }}
+              dbname: {{ $db | b64enc }}
+              username: {{ $db | b64enc }}
+            ---
+            apiVersion: rds.aws.m.upbound.io/v1beta1
+            kind: Instance
+            metadata:
+              name: {{ $name | quote }}
+              annotations:
+                {{ setResourceNameAnnotation "instance" }}
+            spec:
+              forProvider:
+                region: {{ $aws.region | quote }}
+                # AWS 上の名前。名前空間が違えば同じ名前の XR を作れるので、名前空間を付ける
+                identifier: {{ printf "%s-%s" $xr.metadata.namespace $name | quote }}
+                engine: postgres
+                # RDS で使える PostgreSQL のメジャーバージョン(ローカルの CloudNativePG とは違うことがある)
+                engineVersion: "18"
+                instanceClass: {{ $size.instanceClass }}
+                allocatedStorage: {{ $size.storage }}
+                storageEncrypted: true
+                multiAz: {{ $size.multiAz }}
+                dbName: {{ $db | quote }}
+                username: {{ $db | quote }}
+                autoGeneratePassword: true
+                passwordSecretRef:
+                  name: {{ printf "%s-app" $name | quote }}
+                  key: password
+                dbSubnetGroupName: {{ $aws.dbSubnetGroupName | quote }}
+                vpcSecurityGroupIds: {{ $aws.vpcSecurityGroupIds | toJson }}
+                publiclyAccessible: false
+                # XR を消したら、スナップショットを残さずに消す(勉強会の例のため。本番では残す)
+                skipFinalSnapshot: true
+              providerConfigRef:
+                kind: ClusterProviderConfig
+                name: default
+            ---
+            # XR の status に接続情報を書く(アプリチームは kubectl get db で確認できる)
+            apiVersion: platform.example.com/v1alpha1
+            kind: Database
+            status:
+              connection:
+                secretName: {{ printf "%s-app" $name | quote }}
+                {{- with $host }}
+                host: {{ . | quote }}
+                {{- end }}
+                port: 5432
+                databaseName: {{ $db | quote }}
+            {{- end }}
+    # 作ったリソースの準備ができたら(RDS の Instance の Ready が True になったら)、XR を Ready にする
+    - step: ready
+      functionRef:
+        name: crossplane-contrib-function-auto-ready

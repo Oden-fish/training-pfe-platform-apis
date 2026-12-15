@@ -1,0 +1,13 @@
+# AWS(RDS)で作る。Google Cloud(Cloud SQL)で作る。medium。インスタンス、DB、ユーザーができた後
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  size: medium
+  databaseName: loan
+  crossplane:
+    compositionSelector:
+      matchLabels:
+        provider: gcp

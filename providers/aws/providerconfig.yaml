@@ -1,0 +1,15 @@
+# AWS の認証情報。Provider が Healthy になってから入れる(この種類は Provider と一緒に入る)。
+# Secret crossplane-system/aws-credentials の credentials キーに、AWS の CLI の credentials ファイルの形で入れておく。
+#   kubectl create secret generic aws-credentials -n crossplane-system --from-file=credentials=<ファイル>
+# EKS で動かすときは、Secret の代わりに IRSA や Pod Identity を使う(source: IRSA / PodIdentity)
+apiVersion: aws.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+spec:
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: aws-credentials
+      key: credentials

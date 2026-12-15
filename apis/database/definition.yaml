@@ -57,10 +57,10 @@ spec:
                   properties:
                     secretName:
                       type: string
-                      description: 接続情報の Secret の名前(キー host、port、dbname、username、password、uri、jdbc-uri)
+                      description: 接続情報の Secret の名前(キー host、port、dbname、username、password。Composition local では uri、jdbc-uri も)
                     host:
                       type: string
-                      description: 読み書きできる接続先のホスト名(同じ名前空間の Service)
+                      description: 読み書きできる接続先のホスト名(local では同じ名前空間の Service。クラウドでは DB ができてから入る)
                     port:
                       type: integer
                     databaseName:

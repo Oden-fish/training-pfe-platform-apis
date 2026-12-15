@@ -22,19 +22,65 @@ kubectl get db -n team-a          # READY が True になるまで待つ
 kubectl explain database.spec     # 項目の説明
 ```
 
-`Composition` は「どこにどう作るか」を表します。いまは同じクラスターに作る `*-local`(ラベル `provider: local`)だけで、XR の `spec.crossplane.compositionSelector` を書かなければ、これが使われます(XRD の `defaultCompositionRef`)。
+`Composition` は「どこにどう作るか」を表します。勉強会で使うのは、同じクラスターに作る `*-local`(ラベル `provider: local`)です。XR の `spec.crossplane.compositionSelector` を書かなければ、これが使われます(XRD の `defaultCompositionRef`)。
+
+### クラウドの Composition(コード例)
+
+`Database` には、クラウドの DB で作る Composition もあります。勉強会の KinD では動かさず、「同じ API のまま、作り方だけを差し替えられる」ことを示すコード例です。
+
+| Composition | ラベル | 作るもの | Provider |
+|---|---|---|---|
+| `databases-local` | `provider: local` | CloudNativePG の `Cluster` | なし(Crossplane v2 が直接作る) |
+| `databases-aws` | `provider: aws` | RDS for PostgreSQL の `Instance` | [provider-aws-rds](providers/aws/provider.yaml) |
+| `databases-gcp` | `provider: gcp` | Cloud SQL の `DatabaseInstance`、`Database`、`User` | [provider-gcp-sql](providers/gcp/provider.yaml) |
+
+アプリチームは、XR に `compositionSelector` を 1 行足すだけで切り替えます。アプリへの約束(Secret `<名前>-app` の `host`、`port`、`dbname`、`username`、`password` と、`status.connection`)はどれも同じなので、アプリの chart は変えずに済みます。
+
+```yaml
+spec:
+  size: small
+  databaseName: loan
+  crossplane:
+    compositionSelector:
+      matchLabels:
+        provider: aws
+```
+
+クラウドで使うには、プラットフォームチームが次を用意します。
+
+1. Provider と、認証情報の `ClusterProviderConfig`(`providers/aws/`、`providers/gcp/`)。
+2. ネットワーク(VPC、DB のサブネットグループとセキュリティグループ、Cloud SQL のプライベート接続)。
+3. `EnvironmentConfig` `platform-settings` に、アカウントやプロジェクトごとの値を書く(`training-pfe-platform-gitops` の `bootstrap/values.yaml` の `platformSettings` から作る)。Composition はパッケージとして公開するので、アカウントの値を書かずに、クラスターの設定から読みます。
+
+```yaml
+platformSettings:
+  aws:
+    region: ap-northeast-1
+    dbSubnetGroupName: platform-db              # DB を置くサブネットグループ
+    vpcSecurityGroupIds: [sg-0123456789abcdef0]
+  gcp:
+    project: example-project
+    region: asia-northeast1
+    network: projects/example-project/global/networks/platform
+```
+
+Provider は、このパッケージの依存(`apis/crossplane.yaml` の `dependsOn`)に入れていません。入れると、勉強会の KinD にもクラウドの Provider が入ってしまうためです。クラウドで使うクラスターでは、Provider を別に入れてください。
+
+`KeyValueStore`(ElastiCache / Memorystore)と `MessageBroker`(Amazon MSK / Pub/Sub など)のクラウドの Composition は、同じ形で足せます。
 
 ## 構成
 
 ```
 apis/                       パッケージの中身(make build でまとめる)
 ├── crossplane.yaml         パッケージの情報と、依存する関数(function-go-templating、function-auto-ready)
-├── database/               XRD(definition.yaml)と Composition(composition-<どこに作るか>.yaml)
+├── database/               XRD(definition.yaml)と Composition(composition-<どこに作るか>.yaml。local、aws、gcp)
 ├── keyvaluestore/
 └── messagebroker/
 examples/                   アプリチームが書く XR の例(パッケージにも入る)
+providers/<aws|gcp>/        クラウドの Composition が使う Provider と ClusterProviderConfig(パッケージには入らない)
 test/
 ├── functions.yaml          make test で使う関数(apis/crossplane.yaml とバージョンをそろえる)
+├── extra-resources.yaml    make test で Composition に渡す、クラスターの設定(EnvironmentConfig platform-settings)
 ├── render.sh
 └── cases/<API>-<Composition>-<内容>/
     ├── xr.yaml             入力の XR
@@ -58,7 +104,8 @@ Dev Container(`.devcontainer/`)の中で実行します。Crossplane の CLI は
 
 ```bash
 make lint            # 例が XRD に合うか、関数のバージョンがそろっているか、パッケージが作れるか
-make test            # Composition を展開し(crossplane composition render)、期待値と比べる。Docker が必要
+make test            # Composition を展開し(crossplane composition render)、期待値と比べる。Docker が必要。
+                     # クラウドの Composition は、Provider のスキーマでも確かめる(初回は Provider のパッケージをダウンロードする)
 make test UPDATE=1   # 期待値を作り直す。差分は git diff で確認してからコミットする
 make test RENDER_TIMEOUT=5m   # 1 ケースの制限時間(既定 3m)を延ばす
 make build           # dist/ にパッケージを作る

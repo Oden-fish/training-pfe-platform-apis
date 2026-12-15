@@ -1,0 +1,98 @@
+---
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  crossplane:
+    resourceRefs:
+    - apiVersion: rds.aws.m.upbound.io/v1beta1
+      kind: Instance
+      name: loan-db
+    - apiVersion: v1
+      kind: Secret
+      name: loan-db-app
+status:
+  conditions:
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: WatchCircuitClosed
+    status: "True"
+    type: Responsive
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: ReconcileSuccess
+    status: "True"
+    type: Synced
+  - lastTransitionTime: "2024-01-01T00:00:00Z"
+    reason: Available
+    status: "True"
+    type: Ready
+  connection:
+    databaseName: loan
+    host: team-a-loan-db.abcdefghijkl.ap-northeast-1.rds.amazonaws.com
+    port: 5432
+    secretName: loan-db-app
+---
+apiVersion: rds.aws.m.upbound.io/v1beta1
+kind: Instance
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: instance
+  labels:
+    crossplane.io/composite: loan-db
+  name: loan-db
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Database
+    name: loan-db
+    uid: 63a0e073-da79-5543-b467-8628789ae352
+spec:
+  forProvider:
+    allocatedStorage: 50
+    autoGeneratePassword: true
+    dbName: loan
+    dbSubnetGroupName: platform-db
+    engine: postgres
+    engineVersion: "18"
+    identifier: team-a-loan-db
+    instanceClass: db.t4g.medium
+    multiAz: true
+    passwordSecretRef:
+      key: password
+      name: loan-db-app
+    publiclyAccessible: false
+    region: ap-northeast-1
+    skipFinalSnapshot: true
+    storageEncrypted: true
+    username: loan
+    vpcSecurityGroupIds:
+    - sg-0123456789abcdef0
+  providerConfigRef:
+    kind: ClusterProviderConfig
+    name: default
+---
+apiVersion: v1
+data:
+  dbname: bG9hbg==
+  host: dGVhbS1hLWxvYW4tZGIuYWJjZGVmZ2hpamtsLmFwLW5vcnRoZWFzdC0xLnJkcy5hbWF6b25hd3MuY29t
+  port: NTQzMg==
+  username: bG9hbg==
+kind: Secret
+metadata:
+  annotations:
+    crossplane.io/composition-resource-name: secret
+  labels:
+    crossplane.io/composite: loan-db
+  name: loan-db-app
+  namespace: team-a
+  ownerReferences:
+  - apiVersion: platform.example.com/v1alpha1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Database
+    name: loan-db
+    uid: 63a0e073-da79-5543-b467-8628789ae352
+type: Opaque
