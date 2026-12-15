@@ -1,0 +1,17 @@
+# Google Cloud の認証情報。Provider が Healthy になってから入れる(この種類は Provider と一緒に入る)。
+# Secret crossplane-system/gcp-credentials の credentials キーに、サービスアカウントのキー(JSON)を入れておく。
+#   kubectl create secret generic gcp-credentials -n crossplane-system --from-file=credentials=<キーのファイル>
+# GKE で動かすときは、Secret の代わりに Workload Identity を使う(source: InjectedIdentity)
+apiVersion: gcp.m.upbound.io/v1beta1
+kind: ClusterProviderConfig
+metadata:
+  name: default
+spec:
+  # Google Cloud のプロジェクトの ID(EnvironmentConfig platform-settings の gcp.project と同じもの)
+  projectID: example-project
+  credentials:
+    source: Secret
+    secretRef:
+      namespace: crossplane-system
+      name: gcp-credentials
+      key: credentials

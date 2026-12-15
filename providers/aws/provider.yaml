@@ -1,0 +1,9 @@
+# AWS の Provider(RDS の部分だけ)。composition-aws.yaml を使うときに入れる。
+# provider-family-aws(認証の設定 ClusterProviderConfig など)は、依存として Crossplane が入れる。
+# make test は、このファイルから RDS のリソースのスキーマを取ってきて、Composition の結果を確かめる
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: crossplane-contrib-provider-aws-rds
+spec:
+  package: xpkg.crossplane.io/crossplane-contrib/provider-aws-rds:v2.10.0

@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: loan-db-app
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: secret
+data:
+  # base64 の "generated-password-for-test"
+  password: Z2VuZXJhdGVkLXBhc3N3b3JkLWZvci10ZXN0
+---
+apiVersion: sql.gcp.m.upbound.io/v1beta1
+kind: DatabaseInstance
+metadata:
+  name: loan-db
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: instance
+status:
+  atProvider:
+    privateIpAddress: 10.20.0.3
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: sql.gcp.m.upbound.io/v1beta1
+kind: Database
+metadata:
+  name: loan-db-loan
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: database
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: sql.gcp.m.upbound.io/v1beta1
+kind: User
+metadata:
+  name: loan-db-loan
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: user
+status:
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available

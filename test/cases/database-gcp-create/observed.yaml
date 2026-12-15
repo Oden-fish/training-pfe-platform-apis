@@ -1,0 +1,12 @@
+# 作り始めの 2 回目以降の呼び出し。パスワードは 1 回目の呼び出しで作られ、Secret に入っている。
+# (1 回目はパスワードを乱数で作るので、結果が毎回変わる。そのためテストしない)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: loan-db-app
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: secret
+data:
+  # base64 の "generated-password-for-test"
+  password: Z2VuZXJhdGVkLXBhc3N3b3JkLWZvci10ZXN0

@@ -1,0 +1,22 @@
+apiVersion: rds.aws.m.upbound.io/v1beta1
+kind: Instance
+metadata:
+  name: loan-db
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: instance
+status:
+  atProvider:
+    address: team-a-loan-db.abcdefghijkl.ap-northeast-1.rds.amazonaws.com
+  conditions:
+    - type: Ready
+      status: "True"
+      reason: Available
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: loan-db-app
+  namespace: team-a
+  annotations:
+    crossplane.io/composition-resource-name: secret

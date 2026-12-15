@@ -1,0 +1,13 @@
+# Google Cloud(Cloud SQL)で作る。作り始め(Cloud SQL のインスタンスがまだ無い)
+apiVersion: platform.example.com/v1alpha1
+kind: Database
+metadata:
+  name: loan-db
+  namespace: team-a
+spec:
+  size: small
+  databaseName: loan
+  crossplane:
+    compositionSelector:
+      matchLabels:
+        provider: gcp
